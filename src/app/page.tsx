@@ -79,13 +79,23 @@ export default function Home() {
             </Link>
           </nav>
 
-          <Link
-            className={buttonStyles('secondary', 'hidden sm:inline-flex')}
-            href="#fluxo"
-          >
-            Conheça o projeto
-            <ArrowIcon />
-          </Link>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Link
+              className="text-muted hover:text-primary px-2 py-2 text-sm font-semibold transition-colors sm:px-3"
+              href="/login"
+            >
+              Entrar
+            </Link>
+            <Link
+              className={buttonStyles(
+                'primary',
+                'min-h-10 px-3 py-2 text-xs sm:px-4 sm:text-sm',
+              )}
+              href="/signup"
+            >
+              Criar conta
+            </Link>
+          </div>
         </header>
 
         <section className="relative mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-14 px-5 pt-14 pb-20 sm:px-8 md:pt-20 lg:grid-cols-[1.04fr_0.96fr] lg:gap-16 lg:px-12 lg:pt-24 lg:pb-28">
@@ -109,12 +119,12 @@ export default function Home() {
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3">
-              <Link className={buttonStyles()} href="#fluxo">
-                Veja como funciona
+              <Link className={buttonStyles()} href="/signup">
+                Criar conta gratuita
                 <ArrowIcon />
               </Link>
-              <Link className={buttonStyles('quiet')} href="#compromissos">
-                Princípios do projeto
+              <Link className={buttonStyles('quiet')} href="#fluxo">
+                Veja como funciona
               </Link>
             </div>
 

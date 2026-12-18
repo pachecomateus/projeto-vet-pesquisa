@@ -1,0 +1,2 @@
+-- The profiles migration is verified by transactional pgTAP tests.
+-- No persistent seed data is required for this project.

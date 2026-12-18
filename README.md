@@ -6,38 +6,62 @@ Assistente acadêmico para estudantes de Medicina Veterinária. O MVP será dese
 
 - Node.js 24.15 ou superior
 - npm
+- Docker Desktop (para iniciar o Supabase local e executar testes pgTAP)
 
 ## Instalação
 
 ```bash
 npm install
 Copy-Item .env.example .env.local
-npm run dev
 ```
+
+Configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` usando os valores do projeto Supabase. Esses valores públicos não substituem as políticas RLS. Nunca coloque a chave `service_role` no navegador.
 
 No PowerShell deste ambiente, use `npm.cmd` no lugar de `npm` se a política de execução bloquear `npm.ps1`.
 
-Abra [http://localhost:3000](http://localhost:3000) para ver a aplicação.
+## Desenvolvimento
+
+```bash
+npm run dev
+```
+
+Abra [http://localhost:3000](http://localhost:3000).
+
+## Supabase local
+
+Com Docker Desktop em execução:
+
+```bash
+npm run db:start
+npm run db:reset
+npm run db:test
+```
+
+O `db:reset` recria o banco local a partir das migrations. O teste pgTAP de perfis prova o isolamento entre dois usuários. O Supabase local envia mensagens de confirmação e recuperação para a caixa de captura local, não para e-mails reais.
+
+Para um projeto hospedado, configure no painel do Supabase a URL do site e a URL permitida de callback `/auth/callback`. Ative confirmação de e-mail e configure SMTP antes de divulgar cadastro público. Defina `NEXT_PUBLIC_APP_URL` para a origem HTTPS da implantação.
 
 ## Comandos
 
 ```bash
-npm run dev          # servidor de desenvolvimento
 npm run lint         # ESLint
 npm run typecheck    # verificação TypeScript
-npm test             # testes unitários uma vez
+npm test             # testes unitários
+npm run db:test      # testes pgTAP no Supabase local
 npm run build        # build de produção
 npm run format:check # verifica a formatação
 npm run format       # aplica a formatação
 ```
 
-As variáveis em `.env.local` ainda não são usadas na Fase 0. Nunca coloque credenciais reais em `.env.example` nem envie `.env.local` ao Git.
+As outras variáveis em `.env.example` ficam reservadas para fases futuras. Nunca coloque credenciais reais em `.env.example` nem envie `.env.local` ao Git.
 
-## Estrutura inicial
+## Estrutura
 
-- `src/app/`: App Router, layout raiz e estilos globais.
-- `src/components/ui/`: componentes visuais compartilhados.
-- `src/lib/`: utilitários compartilhados.
-- `tests/unit/`: testes unitários.
+- `src/app/`: App Router, autenticação, páginas e ações de servidor.
+- `src/components/`: componentes compartilhados de interface.
+- `src/lib/`: clientes Supabase, validação e regras de autenticação.
+- `supabase/migrations/`: migrations versionadas.
+- `supabase/tests/`: testes de banco pgTAP.
+- `tests/unit/`: testes unitários Vitest.
 
 Veja [PLANO_IMPLEMENTACAO_MVP_VETERINARIA.md](./PLANO_IMPLEMENTACAO_MVP_VETERINARIA.md) para o escopo e as fases do MVP.
