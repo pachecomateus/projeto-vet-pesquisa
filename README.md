@@ -33,11 +33,11 @@ Com Docker Desktop em execução:
 
 ```bash
 npm run db:start
-npm run db:reset
+npm run db:migrate
 npm run db:test
 ```
 
-O `db:reset` recria o banco local a partir das migrations. O teste pgTAP de perfis prova o isolamento entre dois usuários. O Supabase local envia mensagens de confirmação e recuperação para a caixa de captura local, não para e-mails reais.
+O `db:migrate` aplica migrations pendentes no banco local sem recriá-lo; use-o para preservar usuários e dados de desenvolvimento. O `db:reset` recria o banco local a partir das migrations e apaga os dados locais; reserve-o para um banco descartável ou backup confirmado. Os testes pgTAP cobrem isolamento entre usuários para perfis, conversas e mensagens. O chat da Fase 2 grava uma resposta demonstrativa fixa, sem consultar artigos nem usar IA. O Supabase local envia mensagens de confirmação e recuperação para a caixa de captura local, não para e-mails reais.
 
 Para um projeto hospedado, configure no painel do Supabase a URL do site e a URL permitida de callback `/auth/callback`. Ative confirmação de e-mail e configure SMTP antes de divulgar cadastro público. Defina `NEXT_PUBLIC_APP_URL` para a origem HTTPS da implantação.
 
@@ -47,6 +47,7 @@ Para um projeto hospedado, configure no painel do Supabase a URL do site e a URL
 npm run lint         # ESLint
 npm run typecheck    # verificação TypeScript
 npm test             # testes unitários
+npm run db:migrate   # aplica migrations pendentes no Supabase local
 npm run db:test      # testes pgTAP no Supabase local
 npm run build        # build de produção
 npm run format:check # verifica a formatação

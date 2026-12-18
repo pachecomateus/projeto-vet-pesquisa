@@ -1,15 +1,40 @@
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { ChatNavigation } from '@/components/chat/chat-navigation';
 import { signOutAction } from '@/app/(auth)/actions';
 import { requireUser } from '@/lib/auth/require-user';
+import { getRecentConversations } from '@/lib/chat/queries';
 
-export default async function ProtectedAppLayout({
+export default function ProtectedAppLayout({
   children,
 }: {
   children: ReactNode;
 }) {
+  return (
+    <Suspense fallback={<ProtectedAppFallback />}>
+      <ProtectedAppContent>{children}</ProtectedAppContent>
+    </Suspense>
+  );
+}
+
+function ProtectedAppFallback() {
+  return (
+    <div
+      aria-busy="true"
+      className="bg-background text-foreground min-h-screen"
+      role="status"
+    >
+      <main className="mx-auto flex min-h-screen w-full max-w-7xl items-start px-5 py-12 sm:px-8 lg:px-12">
+        <p className="text-muted text-sm">Carregando seu espaço acadêmico…</p>
+      </main>
+    </div>
+  );
+}
+
+async function ProtectedAppContent({ children }: { children: ReactNode }) {
   const user = await requireUser();
+  const { conversations, error: historyError } = await getRecentConversations();
 
   return (
     <div className="bg-background text-foreground min-h-screen">
@@ -45,21 +70,31 @@ export default async function ProtectedAppLayout({
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-7xl gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:px-12 lg:py-10">
-        <nav aria-label="Navegação da conta" className="flex gap-2 lg:flex-col">
-          <Link
-            className="bg-mist text-primary rounded-xl px-4 py-3 text-sm font-semibold"
-            href="/app"
-          >
-            Início
-          </Link>
-          <Link
-            className="text-muted hover:text-primary rounded-xl px-4 py-3 text-sm font-medium transition hover:bg-white"
-            href="/app/account"
-          >
-            Meu perfil
-          </Link>
-        </nav>
+      <div className="mx-auto grid w-full max-w-7xl gap-5 px-5 py-6 sm:px-8 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 lg:px-12 lg:py-10">
+        <div className="lg:hidden">
+          <details className="border-line rounded-2xl border bg-white p-4">
+            <summary className="text-foreground cursor-pointer text-sm font-semibold">
+              Menu e histórico
+            </summary>
+            <div className="mt-5">
+              <ChatNavigation conversations={conversations} />
+              {historyError && (
+                <p className="mt-4 text-sm text-red-800" role="alert">
+                  Não foi possível carregar o histórico.
+                </p>
+              )}
+            </div>
+          </details>
+        </div>
+
+        <aside className="hidden lg:block">
+          <ChatNavigation conversations={conversations} />
+          {historyError && (
+            <p className="mt-4 px-3 text-sm text-red-800" role="alert">
+              Não foi possível carregar o histórico.
+            </p>
+          )}
+        </aside>
 
         <main className="min-w-0">{children}</main>
       </div>
