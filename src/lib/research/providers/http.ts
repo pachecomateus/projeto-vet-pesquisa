@@ -20,6 +20,7 @@ export class ProviderRequestError extends Error {
   constructor(
     readonly code: ProviderRequestErrorCode,
     readonly retryable = false,
+    readonly httpStatus?: number,
   ) {
     super(code);
     this.name = 'ProviderRequestError';
@@ -68,7 +69,11 @@ export async function fetchProviderText(
           );
           continue;
         }
-        throw new ProviderRequestError('http-error', retryable);
+        throw new ProviderRequestError(
+          'http-error',
+          retryable,
+          response.status,
+        );
       }
 
       const contentLength = Number(response.headers.get('content-length'));

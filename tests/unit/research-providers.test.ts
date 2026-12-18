@@ -82,6 +82,20 @@ describe('Europe PMC adapter', () => {
               abstractText: 'A veterinary abstract.',
               pubType: ['Journal Article'],
               language: 'eng',
+              isOpenAccess: 'Y',
+              inEPMC: 'Y',
+              hasPDF: 'Y',
+              hasBook: 'N',
+              fullTextUrlList: {
+                fullTextUrl: [
+                  {
+                    availability: 'Open access',
+                    documentStyle: 'pdf',
+                    site: 'Europe PMC',
+                    url: 'https://europepmc.org/articles/PMC123456',
+                  },
+                ],
+              },
             },
           },
         }),
@@ -98,6 +112,22 @@ describe('Europe PMC adapter', () => {
       authors: ['Jane Doe'],
       landingUrl: 'https://europepmc.org/article/MED/12345',
       pmid: '12345',
+      openAccessEvidence: {
+        europePmc: {
+          isOpenAccess: true,
+          inEuropePmc: true,
+          hasPdf: true,
+          candidates: [
+            {
+              provider: 'europe-pmc',
+              url: 'https://europepmc.org/articles/PMC123456',
+              hostType: 'repository',
+              sourceName: 'Europe PMC',
+              format: 'pdf',
+            },
+          ],
+        },
+      },
     });
   });
 
@@ -136,6 +166,23 @@ describe('OpenAlex adapter', () => {
                 landing_page_url: 'https://publisher.example/article/123',
                 source: { display_name: 'Veterinary Journal' },
               },
+              best_oa_location: {
+                landing_page_url: 'https://repository.example/article/123',
+                pdf_url: 'https://repository.example/article/123.pdf',
+                version: 'acceptedVersion',
+                license: 'cc-by',
+                is_oa: true,
+                source: {
+                  display_name: 'University Repository',
+                  type: 'repository',
+                },
+              },
+              oa_locations: [],
+              open_access: {
+                is_oa: true,
+                oa_status: 'green',
+                oa_url: 'https://repository.example/article/123.pdf',
+              },
               type: 'article',
               language: 'en',
               abstract_inverted_index: {
@@ -159,11 +206,64 @@ describe('OpenAlex adapter', () => {
       abstract: 'canine function renal',
       publicationYear: 2024,
       landingUrl: 'https://publisher.example/article/123',
+      openAccessStatus: 'green',
+      openAccessEvidence: {
+        openAlex: {
+          isOpenAccess: true,
+          status: 'green',
+          candidates: [
+            {
+              provider: 'openalex',
+              url: 'https://repository.example/article/123.pdf',
+              hostType: 'repository',
+              sourceName: 'University Repository',
+              version: 'acceptedVersion',
+              license: 'cc-by',
+              format: 'pdf',
+            },
+          ],
+        },
+      },
     });
     const options = fetchMock.mock.calls[0]?.[1];
     expect(options?.headers).toMatchObject({
       Authorization: 'Bearer test-openalex-key',
     });
+  });
+
+  it('drops insecure OA links instead of returning them as full text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          meta: { count: 1 },
+          results: [
+            {
+              id: 'https://openalex.org/W999',
+              title: 'Insecure location example',
+              best_oa_location: {
+                landing_page_url: 'http://repository.example/article/999',
+                pdf_url: 'http://repository.example/article/999.pdf',
+                is_oa: true,
+                source: { display_name: 'Repository', type: 'repository' },
+              },
+              open_access: {
+                is_oa: true,
+                oa_status: 'green',
+                oa_url: 'http://repository.example/article/999.pdf',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const result = await searchOpenAlex(searchInput);
+
+    expect(result.status).toBe('ok');
+    expect(result.items[0]?.openAccessEvidence?.openAlex?.candidates).toEqual(
+      [],
+    );
   });
 });
 

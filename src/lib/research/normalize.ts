@@ -55,7 +55,9 @@ export function normalizeAuthors(
 ): string[] {
   const normalized = authors
     .map((author) => author?.trim())
-    .filter((author): author is string => Boolean(author));
+    .filter((author): author is string => Boolean(author))
+    .slice(0, 250)
+    .map((author) => author.slice(0, 500));
   return [...new Set(normalized)];
 }
 

@@ -12,6 +12,9 @@ import {
   safeHttpsUrl,
 } from '../normalize';
 import type {
+  OpenAccessCandidate,
+  OpenAccessColor,
+  NormalizedResearchSource,
   ProviderSearchInput,
   ProviderSearchResult,
   ResearchProvider,
@@ -27,6 +30,30 @@ const authorSchema = z
   })
   .passthrough();
 
+const locationSchema = z
+  .object({
+    landing_page_url: z.string().nullish(),
+    pdf_url: z.string().nullish(),
+    is_oa: z.boolean().nullish(),
+    version: z.string().nullish(),
+    license: z.string().nullish(),
+    source: z
+      .object({
+        display_name: z.string().nullish(),
+        type: z.string().nullish(),
+      })
+      .nullish(),
+  })
+  .passthrough();
+
+const openAccessSchema = z
+  .object({
+    is_oa: z.boolean().nullish(),
+    oa_status: z.string().nullish(),
+    oa_url: z.string().nullish(),
+  })
+  .passthrough();
+
 const workSchema = z
   .object({
     id: z.url(),
@@ -39,9 +66,18 @@ const workSchema = z
     primary_location: z
       .object({
         landing_page_url: z.string().nullish(),
-        source: z.object({ display_name: z.string().nullish() }).nullish(),
+        source: z
+          .object({
+            display_name: z.string().nullish(),
+            type: z.string().nullish(),
+          })
+          .nullish(),
       })
+      .passthrough()
       .nullish(),
+    best_oa_location: locationSchema.nullish(),
+    oa_locations: z.array(locationSchema).nullish(),
+    open_access: openAccessSchema.nullish(),
     type: z.string().nullish(),
     language: z.string().nullish(),
     abstract_inverted_index: z
@@ -81,6 +117,9 @@ export async function searchOpenAlex(
         'publication_date',
         'authorships',
         'primary_location',
+        'best_oa_location',
+        'oa_locations',
+        'open_access',
         'type',
         'language',
         'abstract_inverted_index',
@@ -144,6 +183,7 @@ function normalizeOpenAlexWork(
     safeHttpsUrl(work.primary_location?.landing_page_url) ?? work.id;
   const doi = normalizeDoi(work.doi);
   const abstract = reconstructInvertedIndex(work.abstract_inverted_index);
+  const oaEvidence = normalizeOpenAlexEvidence(work);
 
   return createNormalizedSource(
     'openalex',
@@ -159,7 +199,115 @@ function normalizeOpenAlexWork(
       publicationType: work.type ? [work.type] : undefined,
       language: work.language?.trim() || undefined,
       landingUrl,
+      openAccessStatus: oaEvidence.status,
+      openAccessEvidence: { openAlex: oaEvidence.evidence },
     },
     retrievedAt,
   );
+}
+
+function normalizeOpenAlexEvidence(work: z.infer<typeof workSchema>): {
+  status?: OpenAccessColor;
+  evidence: NonNullable<
+    NonNullable<NormalizedResearchSource['openAccessEvidence']>['openAlex']
+  >;
+} {
+  const locations = [
+    work.best_oa_location,
+    ...(work.oa_locations ?? []),
+  ].filter((location): location is NonNullable<typeof location> =>
+    Boolean(location),
+  );
+  const candidates = uniqueCandidates(
+    locations
+      .map(openAlexLocationCandidate)
+      .filter((candidate): candidate is OpenAccessCandidate =>
+        Boolean(candidate),
+      ),
+  ).slice(0, 100);
+  const oaUrl = safeHttpsUrl(work.open_access?.oa_url);
+  if (candidates.length === 0 && work.open_access?.is_oa && oaUrl) {
+    candidates.push({
+      provider: 'openalex',
+      url: oaUrl,
+      hostType: 'unknown',
+      sourceName: 'OpenAlex',
+    });
+  }
+
+  const primarySource = work.primary_location?.source;
+  const primaryUrl = safeHttpsUrl(work.primary_location?.landing_page_url);
+  const publisherPage =
+    primarySource?.type?.toLowerCase() === 'journal' && primaryUrl
+      ? {
+          url: primaryUrl,
+          sourceName: primarySource.display_name?.trim() || undefined,
+        }
+      : undefined;
+
+  return {
+    status: normalizeOpenAlexStatus(work.open_access?.oa_status),
+    evidence: {
+      isOpenAccess: work.open_access?.is_oa ?? undefined,
+      status: normalizeOpenAlexStatus(work.open_access?.oa_status),
+      candidates,
+      publisherPage,
+    },
+  };
+}
+
+function openAlexLocationCandidate(
+  location: z.infer<typeof locationSchema>,
+): OpenAccessCandidate | null {
+  if (location.is_oa === false) return null;
+  const pdfUrl = safeHttpsUrl(location.pdf_url);
+  const landingPageUrl = safeHttpsUrl(location.landing_page_url);
+  const url = pdfUrl ?? landingPageUrl;
+  if (!url) return null;
+
+  const source = location.source;
+  const sourceType = source?.type?.toLowerCase();
+  const hostType =
+    sourceType === 'repository'
+      ? 'repository'
+      : sourceType === 'journal'
+        ? 'publisher'
+        : 'unknown';
+
+  return {
+    provider: 'openalex',
+    url,
+    hostType,
+    sourceName: source?.display_name?.trim() || undefined,
+    version: location.version?.trim() || undefined,
+    license: location.license?.trim() || undefined,
+    format: pdfUrl ? 'pdf' : 'html',
+  };
+}
+
+function normalizeOpenAlexStatus(
+  value: string | null | undefined,
+): OpenAccessColor | undefined {
+  if (!value) return undefined;
+  const allowed: OpenAccessColor[] = [
+    'gold',
+    'green',
+    'hybrid',
+    'bronze',
+    'diamond',
+    'closed',
+  ];
+  return allowed.includes(value as OpenAccessColor)
+    ? (value as OpenAccessColor)
+    : 'unknown';
+}
+
+function uniqueCandidates(
+  candidates: OpenAccessCandidate[],
+): OpenAccessCandidate[] {
+  const byUrl = new Map<string, OpenAccessCandidate>();
+  for (const candidate of candidates) {
+    if (!byUrl.has(candidate.url)) byUrl.set(candidate.url, candidate);
+  }
+  return [...byUrl.values()];
 }

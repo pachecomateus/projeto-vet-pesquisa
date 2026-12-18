@@ -8,8 +8,11 @@ import {
   normalizeAuthors,
   normalizeDoi,
   normalizePublicationDate,
+  safeHttpsUrl,
 } from '../normalize';
 import type {
+  OpenAccessCandidate,
+  NormalizedResearchSource,
   ProviderSearchInput,
   ProviderSearchResult,
   ResearchProvider,
@@ -24,6 +27,15 @@ const authorSchema = z
     fullName: z.string().nullish(),
     firstName: z.string().nullish(),
     lastName: z.string().nullish(),
+  })
+  .passthrough();
+
+const fullTextLinkSchema = z
+  .object({
+    availability: z.string().nullish(),
+    documentStyle: z.string().nullish(),
+    site: z.string().nullish(),
+    url: z.string().nullish(),
   })
   .passthrough();
 
@@ -44,6 +56,16 @@ const resultSchema = z
     abstractText: z.string().nullish(),
     pubType: z.union([z.string(), z.array(z.string())]).nullish(),
     language: z.string().nullish(),
+    isOpenAccess: z.enum(['Y', 'N']).nullish(),
+    inEPMC: z.enum(['Y', 'N']).nullish(),
+    hasPDF: z.enum(['Y', 'N']).nullish(),
+    hasBook: z.enum(['Y', 'N']).nullish(),
+    fullTextUrlList: z
+      .object({
+        fullTextUrl: z.union([fullTextLinkSchema, z.array(fullTextLinkSchema)]),
+      })
+      .nullish(),
+    license: z.string().nullish(),
   })
   .passthrough();
 
@@ -63,6 +85,50 @@ export const europePmcProvider: ResearchProvider = {
   id: 'europe-pmc',
   search: searchEuropePmc,
 };
+
+export interface EuropePmcAccessLookup {
+  status: 'found' | 'empty' | 'error' | 'timeout';
+  evidence?: NonNullable<
+    NonNullable<NormalizedResearchSource['openAccessEvidence']>['europePmc']
+  >;
+}
+
+export async function lookupEuropePmcAccess(
+  input: { doi?: string; pmid?: string; pmcid?: string },
+  signal?: AbortSignal,
+): Promise<EuropePmcAccessLookup> {
+  const query = createIdentifierQuery(input);
+  if (!query) return { status: 'empty' };
+
+  try {
+    const url = new URL(EUROPE_PMC_SEARCH_URL);
+    url.searchParams.set('query', query);
+    url.searchParams.set('format', 'json');
+    url.searchParams.set('resultType', 'core');
+    url.searchParams.set('pageSize', '1');
+    url.searchParams.set('page', '1');
+
+    const response = await fetchProviderJson(url, searchResponseSchema, {
+      signal,
+    });
+    const returned = response.resultList.result;
+    const record = Array.isArray(returned) ? returned[0] : returned;
+    if (!record) return { status: 'empty' };
+    if (!matchesIdentifier(record, input)) return { status: 'empty' };
+
+    const source = normalizeEuropePmcRecord(record, new Date().toISOString());
+    return source?.openAccessEvidence?.europePmc
+      ? { status: 'found', evidence: source.openAccessEvidence.europePmc }
+      : { status: 'empty' };
+  } catch (error) {
+    return {
+      status:
+        error instanceof ProviderRequestError && error.code === 'timeout'
+          ? 'timeout'
+          : 'error',
+    };
+  }
+}
 
 export async function searchEuropePmc(
   input: ProviderSearchInput,
@@ -168,6 +234,11 @@ function normalizeEuropePmcRecord(
       ? record.pubType
       : [record.pubType]
     : undefined;
+  const openAccessEvidence = normalizeEuropePmcEvidence(record, {
+    pmid,
+    pmcid,
+    source,
+  });
 
   return createNormalizedSource(
     'europe-pmc',
@@ -185,7 +256,111 @@ function normalizeEuropePmcRecord(
       publicationType: pubType?.filter(Boolean),
       language: record.language?.trim() || undefined,
       landingUrl,
+      openAccessEvidence: { europePmc: openAccessEvidence },
     },
     retrievedAt,
   );
+}
+
+function createIdentifierQuery(input: {
+  doi?: string;
+  pmid?: string;
+  pmcid?: string;
+}): string | undefined {
+  if (input.pmcid && /^PMC\d+$/iu.test(input.pmcid)) {
+    return `PMCID:${input.pmcid.toUpperCase()}`;
+  }
+  if (input.pmid && /^\d+$/u.test(input.pmid)) {
+    return `EXT_ID:${input.pmid} AND SRC:MED`;
+  }
+  if (input.doi) {
+    const doi = normalizeDoi(input.doi);
+    return doi ? `DOI:${doi}` : undefined;
+  }
+  return undefined;
+}
+
+function matchesIdentifier(
+  record: z.infer<typeof resultSchema>,
+  input: { doi?: string; pmid?: string; pmcid?: string },
+): boolean {
+  if (input.pmcid) {
+    return record.pmcid?.toUpperCase() === input.pmcid.toUpperCase();
+  }
+  if (input.pmid) return record.pmid === input.pmid;
+  const expectedDoi = normalizeDoi(input.doi)?.toLowerCase();
+  return Boolean(
+    expectedDoi && normalizeDoi(record.doi)?.toLowerCase() === expectedDoi,
+  );
+}
+
+function normalizeEuropePmcEvidence(
+  record: z.infer<typeof resultSchema>,
+  ids: { pmid?: string; pmcid?: string; source?: string },
+) {
+  const links = record.fullTextUrlList?.fullTextUrl;
+  const linkList = links ? (Array.isArray(links) ? links : [links]) : [];
+  const hasExplicitOpenLink = linkList.some(
+    (link) => link.availability?.toLowerCase().includes('open access') === true,
+  );
+  const candidates = linkList
+    .filter(
+      (link) =>
+        link.availability?.toLowerCase().includes('open access') === true,
+    )
+    .map((link): OpenAccessCandidate | null => {
+      const url = safeHttpsUrl(link.url);
+      if (!url) return null;
+      const site = link.site?.trim();
+      const hostType = /europe\s*pmc|pubmed\s*central|\bpmc\b/iu.test(
+        site ?? '',
+      )
+        ? 'repository'
+        : 'unknown';
+      const style = link.documentStyle?.trim().toLowerCase();
+      return {
+        provider: 'europe-pmc',
+        url,
+        hostType,
+        sourceName: site || 'Europe PMC',
+        format: style === 'pdf' ? 'pdf' : style === 'html' ? 'html' : 'other',
+        license: record.license?.trim() || undefined,
+      };
+    })
+    .filter(
+      (candidate): candidate is OpenAccessCandidate => candidate !== null,
+    );
+
+  const recordUrl = ids.pmid
+    ? `https://europepmc.org/article/MED/${ids.pmid}`
+    : ids.pmcid
+      ? `https://europepmc.org/article/PMC/${ids.pmcid}`
+      : ids.source && /^[A-Z]{2,8}$/u.test(ids.source)
+        ? `https://europepmc.org/article/${ids.source}/${encodeURIComponent(
+            record.id,
+          )}`
+        : undefined;
+
+  return {
+    isOpenAccess: record.isOpenAccess
+      ? record.isOpenAccess === 'Y'
+      : hasExplicitOpenLink
+        ? true
+        : undefined,
+    inEuropePmc: record.inEPMC ? record.inEPMC === 'Y' : undefined,
+    hasPdf: record.hasPDF ? record.hasPDF === 'Y' : undefined,
+    hasBook: record.hasBook ? record.hasBook === 'Y' : undefined,
+    candidates: uniqueCandidates(candidates).slice(0, 100),
+    recordUrl,
+  };
+}
+
+function uniqueCandidates(
+  candidates: OpenAccessCandidate[],
+): OpenAccessCandidate[] {
+  const unique = new Map<string, OpenAccessCandidate>();
+  for (const candidate of candidates) {
+    if (!unique.has(candidate.url)) unique.set(candidate.url, candidate);
+  }
+  return [...unique.values()];
 }

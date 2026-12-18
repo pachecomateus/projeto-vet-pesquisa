@@ -25,6 +25,14 @@ export function getOpenAlexApiKey(): string | undefined {
   return process.env.OPENALEX_API_KEY?.trim() || undefined;
 }
 
+export function getUnpaywallEmail(): string | null {
+  const email = process.env.UNPAYWALL_EMAIL?.trim();
+  if (!email) return null;
+
+  const result = z.email().safeParse(email);
+  return result.success ? result.data : null;
+}
+
 export function getConfiguredPositiveInteger(
   name: string,
   fallback: number,

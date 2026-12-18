@@ -16,6 +16,51 @@ export interface ProviderRecordReference {
   recordId: string;
 }
 
+export type OpenAccessAvailability =
+  | 'open_access'
+  | 'repository_copy'
+  | 'publisher_page'
+  | 'restricted_or_unknown'
+  | 'not_checked';
+
+export type OpenAccessColor =
+  'gold' | 'green' | 'hybrid' | 'bronze' | 'diamond' | 'closed' | 'unknown';
+
+export interface OpenAccessCandidate {
+  provider: 'openalex' | 'unpaywall' | 'europe-pmc';
+  url: string;
+  hostType: 'publisher' | 'repository' | 'unknown';
+  sourceName?: string;
+  version?: string;
+  license?: string;
+  format?: 'pdf' | 'html' | 'other';
+}
+
+export interface OpenAccessEvidence {
+  openAlex?: {
+    isOpenAccess?: boolean;
+    status?: OpenAccessColor;
+    candidates: OpenAccessCandidate[];
+    publisherPage?: {
+      url: string;
+      sourceName?: string;
+    };
+  };
+  unpaywall?: {
+    isOpenAccess?: boolean;
+    status?: OpenAccessColor;
+    candidates: OpenAccessCandidate[];
+  };
+  europePmc?: {
+    isOpenAccess?: boolean;
+    inEuropePmc?: boolean;
+    hasPdf?: boolean;
+    hasBook?: boolean;
+    candidates: OpenAccessCandidate[];
+    recordUrl?: string;
+  };
+}
+
 export interface NormalizedResearchSource {
   localId?: string;
   provider: ProviderId;
@@ -34,8 +79,12 @@ export interface NormalizedResearchSource {
   language?: string;
   landingUrl: string;
   isPeerReviewed?: boolean | null;
-  openAccessStatus?:
-    'gold' | 'green' | 'hybrid' | 'bronze' | 'diamond' | 'closed' | 'unknown';
+  openAccessStatus?: OpenAccessColor;
+  accessStatus?: OpenAccessAvailability;
+  accessPageUrl?: string;
+  accessCheckedAt?: string;
+  accessCheckedProviders?: Array<'openalex' | 'unpaywall' | 'europe-pmc'>;
+  openAccessEvidence?: OpenAccessEvidence;
   fullTextUrl?: string;
   fullTextSource?: string;
   fullTextVersion?: string;

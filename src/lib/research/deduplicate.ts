@@ -1,5 +1,5 @@
 import { normalizeDoi } from './normalize';
-import type { NormalizedResearchSource } from './types';
+import type { NormalizedResearchSource, OpenAccessCandidate } from './types';
 
 export function deduplicateResearchSources(
   sources: NormalizedResearchSource[],
@@ -90,6 +90,19 @@ function mergeSources(
     landingUrl: primary.landingUrl || secondary.landingUrl,
     isPeerReviewed: primary.isPeerReviewed ?? secondary.isPeerReviewed,
     openAccessStatus: primary.openAccessStatus || secondary.openAccessStatus,
+    accessStatus: primary.accessStatus || secondary.accessStatus,
+    accessPageUrl: primary.accessPageUrl || secondary.accessPageUrl,
+    accessCheckedAt: primary.accessCheckedAt || secondary.accessCheckedAt,
+    accessCheckedProviders: [
+      ...new Set([
+        ...(left.accessCheckedProviders ?? []),
+        ...(right.accessCheckedProviders ?? []),
+      ]),
+    ],
+    openAccessEvidence: mergeOpenAccessEvidence(
+      left.openAccessEvidence,
+      right.openAccessEvidence,
+    ),
     fullTextUrl: primary.fullTextUrl || secondary.fullTextUrl,
     fullTextSource: primary.fullTextSource || secondary.fullTextSource,
     fullTextVersion: primary.fullTextVersion || secondary.fullTextVersion,
@@ -97,6 +110,95 @@ function mergeSources(
     providerRecords,
     retrievedAt: laterTimestamp(left.retrievedAt, right.retrievedAt),
   };
+}
+
+function mergeOpenAccessEvidence(
+  left: NormalizedResearchSource['openAccessEvidence'],
+  right: NormalizedResearchSource['openAccessEvidence'],
+): NormalizedResearchSource['openAccessEvidence'] {
+  if (!left) return right;
+  if (!right) return left;
+
+  const openAlex =
+    left.openAlex || right.openAlex
+      ? {
+          isOpenAccess: mergeBoolean(
+            left.openAlex?.isOpenAccess,
+            right.openAlex?.isOpenAccess,
+          ),
+          status:
+            left.openAlex?.status && left.openAlex.status !== 'unknown'
+              ? left.openAlex.status
+              : right.openAlex?.status || left.openAlex?.status,
+          candidates: uniqueCandidates([
+            ...(left.openAlex?.candidates ?? []),
+            ...(right.openAlex?.candidates ?? []),
+          ]),
+          publisherPage:
+            left.openAlex?.publisherPage || right.openAlex?.publisherPage,
+        }
+      : undefined;
+  const europePmc =
+    left.europePmc || right.europePmc
+      ? {
+          isOpenAccess: mergeBoolean(
+            left.europePmc?.isOpenAccess,
+            right.europePmc?.isOpenAccess,
+          ),
+          inEuropePmc: mergeBoolean(
+            left.europePmc?.inEuropePmc,
+            right.europePmc?.inEuropePmc,
+          ),
+          hasPdf: mergeBoolean(left.europePmc?.hasPdf, right.europePmc?.hasPdf),
+          hasBook: mergeBoolean(
+            left.europePmc?.hasBook,
+            right.europePmc?.hasBook,
+          ),
+          candidates: uniqueCandidates([
+            ...(left.europePmc?.candidates ?? []),
+            ...(right.europePmc?.candidates ?? []),
+          ]),
+          recordUrl: left.europePmc?.recordUrl || right.europePmc?.recordUrl,
+        }
+      : undefined;
+  const unpaywall =
+    left.unpaywall || right.unpaywall
+      ? {
+          isOpenAccess: mergeBoolean(
+            left.unpaywall?.isOpenAccess,
+            right.unpaywall?.isOpenAccess,
+          ),
+          status:
+            left.unpaywall?.status && left.unpaywall.status !== 'unknown'
+              ? left.unpaywall.status
+              : right.unpaywall?.status || left.unpaywall?.status,
+          candidates: uniqueCandidates([
+            ...(left.unpaywall?.candidates ?? []),
+            ...(right.unpaywall?.candidates ?? []),
+          ]),
+        }
+      : undefined;
+
+  return { openAlex, unpaywall, europePmc };
+}
+
+function mergeBoolean(
+  left: boolean | undefined,
+  right: boolean | undefined,
+): boolean | undefined {
+  if (left === true || right === true) return true;
+  if (left === false || right === false) return false;
+  return undefined;
+}
+
+function uniqueCandidates(
+  candidates: OpenAccessCandidate[],
+): OpenAccessCandidate[] {
+  const unique = new Map<string, OpenAccessCandidate>();
+  for (const candidate of candidates) {
+    if (!unique.has(candidate.url)) unique.set(candidate.url, candidate);
+  }
+  return [...unique.values()];
 }
 
 function completeness(source: NormalizedResearchSource): number {
