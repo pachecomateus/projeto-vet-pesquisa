@@ -15,7 +15,14 @@ select ok(
 );
 
 select is(
-  (select count(*) from public.profiles),
+  (
+    select count(*)
+    from public.profiles
+    where id in (
+      '10000000-0000-4000-8000-000000000001'::uuid,
+      '10000000-0000-4000-8000-000000000002'::uuid
+    )
+  ),
   2::bigint,
   'the auth trigger creates a profile for each new user'
 );
