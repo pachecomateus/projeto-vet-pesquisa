@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(25);
+select plan(38);
 
 insert into auth.users (id, email)
 values
@@ -48,6 +48,11 @@ select ok(
 );
 
 select ok(
+  (select relrowsecurity from pg_class where oid = 'public.message_sources'::regclass),
+  'RLS is enabled on message sources'
+);
+
+select ok(
   not has_table_privilege('anon', 'public.conversations', 'SELECT'),
   'anonymous users cannot select conversations'
 );
@@ -58,8 +63,18 @@ select ok(
 );
 
 select ok(
+  not has_table_privilege('anon', 'public.message_sources', 'SELECT'),
+  'anonymous users cannot select message sources'
+);
+
+select ok(
   not has_table_privilege('authenticated', 'public.messages', 'UPDATE'),
   'authenticated users cannot update saved messages'
+);
+
+select ok(
+  not has_table_privilege('authenticated', 'public.message_sources', 'UPDATE'),
+  'authenticated users cannot update saved source snapshots'
 );
 
 select ok(
@@ -78,6 +93,24 @@ select ok(
     'EXECUTE'
   ),
   'anonymous users cannot execute the demo exchange function'
+);
+
+select ok(
+  has_function_privilege(
+    'authenticated',
+    'public.save_research_answer(uuid,text,text,jsonb,jsonb)',
+    'EXECUTE'
+  ),
+  'authenticated users can save a research answer'
+);
+
+select ok(
+  not has_function_privilege(
+    'anon',
+    'public.save_research_answer(uuid,text,text,jsonb,jsonb)',
+    'EXECUTE'
+  ),
+  'anonymous users cannot save a research answer'
 );
 
 set local role authenticated;
@@ -155,6 +188,46 @@ select is(
   'the demo exchange inserts both messages atomically'
 );
 
+select lives_ok(
+  $$select public.save_research_answer(
+      '20000000-0000-4000-8000-000000000101'::uuid,
+      'Síntese acadêmica [S1]',
+      '@cf/zai-org/glm-4.7-flash',
+      '{"provider":"cloudflare-workers-ai","promptVersion":"research-answer-v1","citedSourceIds":["S1"]}'::jsonb,
+      '[{"localId":"S1","source":{"title":"Registro bibliográfico de teste","landingUrl":"https://example.test/article"}}]'::jsonb
+    )$$,
+  'user A atomically saves an answer and source snapshot'
+);
+
+select throws_ok(
+  $$select public.save_research_answer(
+      '20000000-0000-4000-8000-000000000101'::uuid,
+      'Síntese sem fonte válida [S9]',
+      '@cf/zai-org/glm-4.7-flash',
+      '{"provider":"cloudflare-workers-ai","promptVersion":"research-answer-v1","citedSourceIds":["S9"]}'::jsonb,
+      '[{"localId":"S1","source":{"title":"Registro bibliográfico de teste"}}]'::jsonb
+    )$$,
+  '22023',
+  'Invalid citation reference',
+  'the save function rejects citations without a matching snapshot'
+);
+
+select is(
+  (select count(*) from public.message_sources
+    where snapshot ->> 'title' = 'Registro bibliográfico de teste'),
+  1::bigint,
+  'the assistant answer snapshot is persisted'
+);
+
+select is(
+  (select count(*) from public.messages
+    where conversation_id = '20000000-0000-4000-8000-000000000101'::uuid
+      and content = 'Síntese acadêmica [S1]'
+      and provider_metadata ->> 'promptVersion' = 'research-answer-v1'),
+  1::bigint,
+  'the answer stores its versioned generation metadata'
+);
+
 select throws_ok(
   $$select public.create_demo_exchange(
       '20000000-0000-4000-8000-000000000102'::uuid,
@@ -202,6 +275,38 @@ select is_empty(
 );
 
 select is_empty(
+  $$select id from public.message_sources
+    where snapshot ->> 'title' = 'Registro bibliográfico de teste'$$,
+  'user B cannot read user A source snapshots'
+);
+
+select throws_ok(
+  $$insert into public.message_sources (message_id, local_id, position, snapshot)
+    values (
+      '20000000-0000-4000-8000-000000000201'::uuid,
+      'S2',
+      1,
+      '{"title":"Tentativa de acesso cruzado"}'::jsonb
+    )$$,
+  '42501',
+  'new row violates row-level security policy for table "message_sources"',
+  'user B cannot insert a source snapshot into user A messages'
+);
+
+select throws_ok(
+  $$select public.save_research_answer(
+      '20000000-0000-4000-8000-000000000101'::uuid,
+      'Resposta indevida',
+      null,
+      '{}'::jsonb,
+      '[]'::jsonb
+    )$$,
+  '42501',
+  'Conversation not available',
+  'user B cannot save an answer in user A conversation'
+);
+
+select is_empty(
   $$update public.conversations
     set title = 'Alterada por B'
     where id = '20000000-0000-4000-8000-000000000101'::uuid
@@ -238,6 +343,12 @@ select is(
     where conversation_id = '20000000-0000-4000-8000-000000000101'::uuid),
   0::bigint,
   'deleting a conversation cascades to its messages'
+);
+
+select is(
+  (select count(*) from public.message_sources),
+  0::bigint,
+  'deleting a conversation cascades to source snapshots'
 );
 
 select * from finish();
